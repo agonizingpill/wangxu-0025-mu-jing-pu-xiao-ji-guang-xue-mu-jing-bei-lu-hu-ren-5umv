@@ -51,6 +51,18 @@ docker compose exec -T backend python -m scripts.seed_demo
 
 `backend/domain/` 包含器材、刻线读数、互认、借用。`backend/migrations/` 存相关 SQL。孔径和套筒枚举位于 `domain/contracts.py`，数据库约束见迁移 010。拟合与装箱规则在 `response_curve.py`、`optical_comparison.py`、`loan_kits.py`。MIT License，见 [LICENSE](LICENSE)。
 
+## 成批复核（借前整批判定）
+
+`POST /batch-reviews` 从原配对案卷（`optical_pairs` 的 `pair_codes`）发起整批复核，复用 GRID-Q15 证据和同一套 Chebyshev 二级拟合，在一个同步事务内完成并返回每只借出目镜的去向：
+
+| 判定 | 条件 | 理由码 |
+|---|---|---|
+| `lendable` 可借出 | 单只自身标称偏移 ≤2%、拟合稳定，且在 `scan_window_days`（默认 30 天）内有复扫 | `batch_systematic_difference_watch`（整批都超 1.2% 时仅作批次提示，不落逐只坏名） |
+| `retest_required` 待复测 | 单只无异常，但窗口期内没有复扫记录 | `missing_fresh_rescan` |
+| `cannot_lend` 不能借出 | 单只标称偏移 >2%（`nominal_offset`）或拟合 RMSE >0.08 倍（`unstable_response_fit`） | 对应单只异常码 |
+
+整批所有配对的跨校差异都超过 1.2% 时，结果置 `batch_systematic_difference=true`，按批次级系统性偏差留痕，不会把任何一只单只正常的目镜判坏；单只异常仍直接拦下。复核只写 `batch_reviews`、`batch_review_pairs` 两张新表，不触碰 `mutual_certificates` 与 `interschool_kits`；事务失败整体回滚，已签发证书和封箱记录原样保留。同一复核编码重发为幂等重试，直接返回已存快照，不重新计算也不重复占用借用名额。`GET /batch-reviews/{code}` 取回历史复核。`backend/tests/` 覆盖 24 对（19 可借、4 待复测、1 不能借）分类、3 秒内返回、幂等重试与失败回滚。
+
 ## 目录结构
 
 ```text

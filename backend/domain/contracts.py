@@ -89,3 +89,16 @@ class KitInput(Input):
     crate_seal: Code
     observed_aperture_hundredths: Aperture
     observed_serial: Code
+
+
+class BatchReviewInput(Input):
+    code: Code
+    reviewed_on: date
+    pair_codes: list[Code] = Field(min_length=1, max_length=100)
+    scan_window_days: int = Field(default=30, ge=1, le=365)
+
+    @model_validator(mode="after")
+    def unique_pairs(self):
+        if len(set(self.pair_codes)) != len(self.pair_codes):
+            raise ValueError("Pair dockets must not repeat within a batch review")
+        return self
